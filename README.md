@@ -3,7 +3,7 @@
 This is a Vagrant plugin that adds a simple QEMU provider to Vagrant, allowing Vagrant
 to control and provision machines using QEMU.
 
-## vmlab fork contract (0.6.3.vmlab.7)
+## vmlab fork contract (0.6.3.vmlab.8)
 
 Maintainer: mrmichaeladavis (the vmlab user). This separate Ruby Provider is
 not bundled inside the vmlab skill. It is a diagnostic prerelease, not a claim
@@ -45,7 +45,11 @@ socket; halt/reload retain NV, while destroy removes it. The optional `tpm`
 field in runtime.json is an observation, never lifecycle authority.
 
 Windows automatically uses a detached process without -daemonize, with stdout
-and stderr files under the Machine temporary directory. Monitor (QMP) and COM1
+and stderr files under the Machine temporary directory. QEMU starts with
+DETACHED_PROCESS and a new process group, so it has no console: closing the
+terminal, agent tool or CI step console that ran `vagrant up` does not end the
+Machine. It inherits only its three standard handles, never a Vagrant pipe.
+Monitor (QMP) and COM1
 use reconnectable local AF_UNIX sockets, not TCP; leave control_port and
 debug_port nil. Vagrant's embedded Windows Ruby supports AF_UNIX even if the
 host Python does not. Windows socket names live in the OS temporary directory:

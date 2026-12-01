@@ -18,6 +18,7 @@ require 'timeout'
 require_relative "plugin"
 require_relative "network"
 require_relative "swtpm"
+require_relative "util/detached_process"
 
 module VagrantPlugins
   module QEMU
@@ -559,7 +560,7 @@ module VagrantPlugins
           dir = @tmp_dir.join(@vm_id)
           FileUtils.rm_f(dir.join("qemu.pid"))
           [local_socket('monitor'), local_socket('serial')].each { |path| FileUtils.rm_f(path) }
-          pid = Process.spawn(*cmd, in: File::NULL, out: dir.join("qemu.stdout.log").to_s, err: dir.join("qemu.stderr.log").to_s, new_pgroup: true, close_others: true)
+          pid = Util::DetachedProcess.spawn(cmd, stdout: dir.join("qemu.stdout.log").to_s, stderr: dir.join("qemu.stderr.log").to_s)
           50.times do
             return "" if process_id == pid && running?
             sleep 0.1

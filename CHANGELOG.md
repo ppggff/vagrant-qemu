@@ -274,3 +274,10 @@
 * Inspect and persist exact TPM process identity after the existing bounded
   control readiness handshake, retaining immediate pidfd binding and fail-closed
   mismatch cleanup. Native TPM NV/CLI-exit/failed-QEMU/recovery scenarios passed.
+
+# 0.6.3.vmlab.8
+
+* Start Windows QEMU with DETACHED_PROCESS instead of `Process.spawn`. The
+  spawned child had stayed attached to the console that ran `vagrant up`, so
+  closing an agent tool, terminal or CI step console ended the Machine without
+  a guest shutdown. Only the three standard handles are inherited.
