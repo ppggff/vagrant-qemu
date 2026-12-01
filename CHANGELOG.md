@@ -281,3 +281,9 @@
   spawned child had stayed attached to the console that ran `vagrant up`, so
   closing an agent tool, terminal or CI step console ended the Machine without
   a guest shutdown. Only the three standard handles are inherited.
+
+# 0.6.3.vmlab.9
+
+* Bind kernel32.dll on first use. 0.6.3.vmlab.8 loaded it when the driver
+  loaded, so Vagrant could not load the Provider on Linux or macOS. Do not use
+  0.6.3.vmlab.8.

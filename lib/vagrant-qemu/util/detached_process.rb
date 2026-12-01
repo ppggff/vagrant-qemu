@@ -27,15 +27,18 @@ module VagrantPlugins
         FILE_ATTRIBUTE_NORMAL = 0x80
         INVALID_HANDLE = (1 << (8 * Fiddle::SIZEOF_VOIDP)) - 1
 
-        module Kernel32
-          extend Fiddle::Importer
-          dlload "kernel32.dll"
-          extern "void* CreateFileW(void*, unsigned long, unsigned long, void*, unsigned long, unsigned long, void*)"
-          extern "int CloseHandle(void*)"
-          extern "int InitializeProcThreadAttributeList(void*, unsigned long, unsigned long, void*)"
-          extern "int UpdateProcThreadAttribute(void*, unsigned long, size_t, void*, size_t, void*, void*)"
-          extern "void DeleteProcThreadAttributeList(void*)"
-          extern "int CreateProcessW(void*, void*, void*, void*, int, unsigned long, void*, void*, void*, void*)"
+        # Bound on first use: Linux and macOS load this file but have no kernel32.dll.
+        def self.kernel32
+          @kernel32 ||= Module.new do
+            extend Fiddle::Importer
+            dlload "kernel32.dll"
+            extern "void* CreateFileW(void*, unsigned long, unsigned long, void*, unsigned long, unsigned long, void*)"
+            extern "int CloseHandle(void*)"
+            extern "int InitializeProcThreadAttributeList(void*, unsigned long, unsigned long, void*)"
+            extern "int UpdateProcThreadAttribute(void*, unsigned long, size_t, void*, size_t, void*, void*)"
+            extern "void DeleteProcThreadAttributeList(void*)"
+            extern "int CreateProcessW(void*, void*, void*, void*, int, unsigned long, void*, void*, void*, void*)"
+          end
         end
 
         # Returns the PID. stdout and stderr are truncated log files.
@@ -52,15 +55,15 @@ module VagrantPlugins
             information = Fiddle::Pointer.malloc(2 * Fiddle::SIZEOF_VOIDP + 8, Fiddle::RUBY_FREE)
             command = wide(command_line(argv))
             flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT
-            if Kernel32.CreateProcessW(nil, command, nil, nil, 1, flags, nil, nil, startup, information).zero?
+            if kernel32.CreateProcessW(nil, command, nil, nil, 1, flags, nil, nil, startup, information).zero?
               raise SystemCallError.new("CreateProcessW #{argv.first}", Fiddle.win32_last_error)
             end
-            Kernel32.CloseHandle(information[0, Fiddle::SIZEOF_VOIDP].unpack1("J"))
-            Kernel32.CloseHandle(information[Fiddle::SIZEOF_VOIDP, Fiddle::SIZEOF_VOIDP].unpack1("J"))
+            kernel32.CloseHandle(information[0, Fiddle::SIZEOF_VOIDP].unpack1("J"))
+            kernel32.CloseHandle(information[Fiddle::SIZEOF_VOIDP, Fiddle::SIZEOF_VOIDP].unpack1("J"))
             information[2 * Fiddle::SIZEOF_VOIDP, 4].unpack1("L")
           ensure
-            Kernel32.DeleteProcThreadAttributeList(attributes.fetch(:list)) if attributes
-            handles.uniq.each { |handle| Kernel32.CloseHandle(handle) }
+            kernel32.DeleteProcThreadAttributeList(attributes.fetch(:list)) if attributes
+            handles.uniq.each { |handle| kernel32.CloseHandle(handle) }
           end
         end
 
@@ -94,19 +97,19 @@ module VagrantPlugins
         def self.open_handle(path, access, disposition)
           # SECURITY_ATTRIBUTES with bInheritHandle TRUE, so the handle can enter the handle list.
           security = Fiddle::SIZEOF_VOIDP == 8 ? [24, 0, 1].pack("L x4 Q L x4") : [12, 0, 1].pack("L3")
-          handle = Kernel32.CreateFileW(wide(path.to_s), access, FILE_SHARE_READ_WRITE, security, disposition, FILE_ATTRIBUTE_NORMAL, nil).to_i
+          handle = kernel32.CreateFileW(wide(path.to_s), access, FILE_SHARE_READ_WRITE, security, disposition, FILE_ATTRIBUTE_NORMAL, nil).to_i
           raise SystemCallError.new("CreateFileW #{path}", Fiddle.win32_last_error) if handle.zero? || handle == INVALID_HANDLE
           handle
         end
 
         def self.handle_list(handles)
           size = [0].pack("J")
-          Kernel32.InitializeProcThreadAttributeList(nil, 1, 0, size)
+          kernel32.InitializeProcThreadAttributeList(nil, 1, 0, size)
           list = Fiddle::Pointer.malloc(size.unpack1("J"), Fiddle::RUBY_FREE)
-          raise SystemCallError.new("InitializeProcThreadAttributeList", Fiddle.win32_last_error) if Kernel32.InitializeProcThreadAttributeList(list, 1, 0, size).zero?
+          raise SystemCallError.new("InitializeProcThreadAttributeList", Fiddle.win32_last_error) if kernel32.InitializeProcThreadAttributeList(list, 1, 0, size).zero?
           values = Fiddle::Pointer[handles.pack("J*")]
-          if Kernel32.UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, values, handles.size * Fiddle::SIZEOF_VOIDP, nil, nil).zero?
-            Kernel32.DeleteProcThreadAttributeList(list)
+          if kernel32.UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, values, handles.size * Fiddle::SIZEOF_VOIDP, nil, nil).zero?
+            kernel32.DeleteProcThreadAttributeList(list)
             raise SystemCallError.new("UpdateProcThreadAttribute", Fiddle.win32_last_error)
           end
           {list: list, values: values}
@@ -124,7 +127,7 @@ module VagrantPlugins
           raise "STARTUPINFOEXW layout" unless info.bytesize == base + pointer
           Fiddle::Pointer[info]
         end
-        private_class_method :quote, :wide, :open_handle, :handle_list, :startup_info
+        private_class_method :kernel32, :quote, :wide, :open_handle, :handle_list, :startup_info
       end
     end
   end
