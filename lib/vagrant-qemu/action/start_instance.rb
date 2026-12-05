@@ -36,6 +36,8 @@ module VagrantPlugins
             :debug_port => config.debug_port,
             :no_daemonize => config.no_daemonize,
             :firmware_format => config.firmware_format,
+            :firmware => config.firmware,
+            :efi_vars => config.efi_vars,
             :other_default => config.other_default,
             :extra_image_opts => config.extra_image_opts,
             # Advanced networking

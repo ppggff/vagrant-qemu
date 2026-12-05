@@ -185,7 +185,9 @@ This provider exposes a few provider-specific configuration options:
   * `control_port` - The port number used to control vm from vagrant, default is nil value. (nil means use unix socket)
   * `debug_port` - The port number used to export serial port of the vm for debug, default is nil value. (nil means use unix socket, see "Debug" below for details)
   * `no_daemonize` - Disable the "daemonize" mode of QEMU, default is false. (see "Windows host" below as example)
-  * `firmware_format` - The format of aarch64 firmware images (`edk2-aarch64-code.fd` and `edk2-arm-vars.fd`) loaded from `qemu_dir`, default: `raw`
+  * `firmware_format` - The format of aarch64 firmware images (`edk2-aarch64-code.fd` and `edk2-arm-vars.fd`) loaded from `qemu_dir`, default: `raw`. It is also the format of `firmware` and `efi_vars`.
+  * `firmware` - Path to a UEFI firmware code image (for example `OVMF_CODE_4M.fd`) to boot the VM with, for any architecture, default: `nil`. Set it together with `efi_vars`. (see "UEFI firmware" below as example)
+  * `efi_vars` - Path to the matching UEFI variable store template (for example `OVMF_VARS_4M.fd`), default: `nil`
   * `other_default` - The other default arguments used by this plugin, default: `%W(-parallel none -monitor none -display none -vga none)`
   * `extra_image_opts` - Options passed via `-o` to `qemu-img` when the base qcow2 images are created, default: `[]`
   * `graceful_timeout` - Seconds to wait at each `vagrant halt` stage before escalating, default: `60`. Halt sends ACPI `system_powerdown`, waits up to this long, then sends QEMU's `quit` monitor command (a clean shutdown that flushes and closes the disk images), waits again, and finally SIGKILLs QEMU as a last resort — so halt still completes even when the guest was already halted from inside (e.g. `sudo systemctl halt`), where `system_powerdown` is a no-op. If the monitor cannot be reached (for example its socket was deleted), halt stops waiting on it: it sends SIGTERM, which makes QEMU close its disk images like `quit` but gives the guest no shutdown request, and SIGKILLs QEMU if it is still running 10 seconds later. If QEMU is still running 10 seconds after SIGKILL, halt and destroy fail with an error instead of reporting success or deleting the VM's files
@@ -514,6 +516,26 @@ Platform support:
 | Windows  | `:socket` (`mcast`) | No (use port forwarding) | Yes | No | None |
 
 (`socket_opts = "mcast=..."` is not usable on macOS — see the note above; use a `listen`/`connect` pair there.)
+
+13. UEFI firmware
+
+An x86_64 VM boots with SeaBIOS unless you name a UEFI firmware pair. The
+provider copies the two files into the directory of the VM at the first start
+with them. It attaches the copies as pflash drives. The variable store copy
+holds the boot entries of the guest, and `vagrant destroy` removes it. A later
+change to a template does not change a VM that exists.
+
+```
+Vagrant.configure("2") do |config|
+  config.vm.provider "qemu" do |qe|
+    qe.firmware = "/usr/share/OVMF/OVMF_CODE_4M.fd"
+    qe.efi_vars = "/usr/share/OVMF/OVMF_VARS_4M.fd"
+  end
+end
+```
+
+On aarch64, the pair replaces the `edk2-aarch64-code.fd` and `edk2-arm-vars.fd`
+files from `qemu_dir`. `vagrant package` does not put the copies in the box.
 
 ## Debug
 

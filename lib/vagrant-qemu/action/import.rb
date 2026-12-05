@@ -61,18 +61,8 @@ module VagrantPlugins
             @logger.info("Found box image path: #{img_info}")
           end
 
-          # qemu_dir holds the firmware images, which are only consumed for the
-          # aarch64 target (see driver.rb). x86_64 boots on SeaBIOS and never
-          # touches qemu_dir, so don't let a missing dir block it.
-          qemu_dir = Pathname.new(env[:machine].provider_config.qemu_dir)
-          if env[:machine].provider_config.arch == "aarch64"
-            if !qemu_dir.directory?
-              @logger.error("Invalid qemu dir: #{qemu_dir}")
-              raise Errors::ConfigError, err: "Invalid qemu dir: #{qemu_dir}"
-            else
-              @logger.info("Found qemu dir: #{qemu_dir}")
-            end
-          end
+          config = env[:machine].provider_config
+          qemu_dir = checked_firmware_sources(config)
 
           env[:ui].output("Importing a QEMU instance")
 
@@ -81,6 +71,8 @@ module VagrantPlugins
             :qemu_dir => qemu_dir,
             :arch => env[:machine].provider_config.arch,
             :firmware_format => env[:machine].provider_config.firmware_format,
+            :firmware => config.firmware,
+            :efi_vars => config.efi_vars,
             :extra_image_opts => env[:machine].provider_config.extra_image_opts,
             :disk_resize => env[:machine].provider_config.disk_resize,
           }
@@ -91,6 +83,27 @@ module VagrantPlugins
           env[:ui].detail("Successfully imported VM")
           env[:machine].id = server[:id]
           @app.call(env)
+        end
+
+        private
+
+        # qemu_dir holds the aarch64 firmware pair (see driver.rb). x86_64
+        # boots on SeaBIOS, and a VM with its own firmware templates does not
+        # read qemu_dir, so a missing dir must not block them.
+        def checked_firmware_sources(config)
+          qemu_dir = Pathname.new(config.qemu_dir)
+          check_qemu_dir(qemu_dir) if config.arch == "aarch64" && config.firmware.nil?
+          missing = [config.firmware, config.efi_vars].compact.find { |path| !File.file?(path.to_s) }
+          raise Errors::ConfigError, err: "Firmware template not found: #{missing}" if missing
+          qemu_dir
+        end
+
+        def check_qemu_dir(qemu_dir)
+          if !qemu_dir.directory?
+            @logger.error("Invalid qemu dir: #{qemu_dir}")
+            raise Errors::ConfigError, err: "Invalid qemu dir: #{qemu_dir}"
+          end
+          @logger.info("Found qemu dir: #{qemu_dir}")
         end
       end
     end

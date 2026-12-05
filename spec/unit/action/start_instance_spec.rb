@@ -103,4 +103,10 @@ describe VagrantPlugins::QEMU::Action::StartInstance do
     end
   end
 
+  it "passes the firmware templates to driver.start" do
+    ctx = mock_vagrant_env(provider_config_overrides: { firmware: "/fw/code.fd", efi_vars: "/fw/vars.fd" })
+    expect(ctx[:driver]).to receive(:start).with(hash_including(firmware: "/fw/code.fd", efi_vars: "/fw/vars.fd"))
+    described_class.new(app, ctx[:env]).call(ctx[:env])
+  end
+
 end
