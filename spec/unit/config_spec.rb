@@ -184,4 +184,30 @@ describe VagrantPlugins::QEMU::Config do
       expect(config.socket_vmnet_client).to eq "/tmp/sv_client"
     end
   end
+
+  describe "firmware templates" do
+    def errors_for(firmware, efi_vars)
+      config = described_class.new
+      config.firmware = firmware
+      config.efi_vars = efi_vars
+      config.finalize!
+      config.validate(nil)["QEMU Provider"]
+    end
+
+    it "defaults both options to nil" do
+      config = described_class.new
+      config.finalize!
+      expect(config.firmware).to be_nil
+      expect(config.efi_vars).to be_nil
+    end
+
+    it "requires the two options together" do
+      expect(errors_for("/fw/code.fd", nil)).to eq ["firmware and efi_vars must be set together"]
+      expect(errors_for(nil, "/fw/vars.fd")).to eq ["firmware and efi_vars must be set together"]
+    end
+
+    it "does not check the files, so halt and destroy work after a template is gone" do
+      expect(errors_for("/definitely/not/here/code.fd", "/definitely/not/here/vars.fd")).to be_empty
+    end
+  end
 end

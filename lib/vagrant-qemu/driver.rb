@@ -202,12 +202,7 @@ module VagrantPlugins
               diskid += 1
             end
           end
-          if options[:arch] == "aarch64" && !options[:firmware_format].nil?
-            fm1_path = id_dir.join("edk2-aarch64-code.fd").to_s
-            fm2_path = id_dir.join("edk2-arm-vars.fd").to_s
-            cmd += %W(-drive if=pflash,format=#{options[:firmware_format]},file=#{fm1_path},readonly=on)
-            cmd += %W(-drive if=pflash,format=#{options[:firmware_format]},file=#{fm2_path})
-          end
+          cmd += firmware_args(id_dir, options)
 
           dvd_index = 1
           @attached_drives[:dvd].each do |disk|
@@ -304,6 +299,58 @@ module VagrantPlugins
         nil
       rescue Errno::EACCES
         raise Errors::PidfileNotReadable, path: dir.join("qemu.pid").to_s
+      end
+
+      # Per-VM copies of the user's firmware templates. The variable store
+      # holds the guest's boot entries, so an existing copy is never replaced.
+      def copy_firmware_templates(id_dir, options)
+        [[options[:firmware], "firmware.fd"], [options[:efi_vars], "efi-vars.fd"]].each do |template, name|
+          target = id_dir.join(name)
+          next if target.file?
+          raise Errors::ConfigError, err: "Firmware template not found: #{template}" unless File.file?(template.to_s)
+          publish_copy(template.to_s, target, name == "efi-vars.fd")
+        end
+      end
+
+      # A failed copy leaves no partial file that a later start would keep.
+      def publish_copy(source, target, writable)
+        partial = target.sub_ext(".partial")
+        FileUtils.cp(source, partial.to_s)
+        FileUtils.chmod(0644, partial.to_s) if writable
+        File.rename(partial.to_s, target.to_s)
+      ensure
+        FileUtils.rm_f(partial.to_s) if partial
+      end
+
+      # pflash drives: the user's templates when set, else the aarch64 pair.
+      def firmware_args(id_dir, options)
+        return template_pflash_args(id_dir, options) if options[:firmware]
+        return [] unless aarch64_firmware?(options)
+        %W(-drive if=pflash,format=#{options[:firmware_format]},file=#{id_dir.join("edk2-aarch64-code.fd")},readonly=on) +
+          %W(-drive if=pflash,format=#{options[:firmware_format]},file=#{id_dir.join("edk2-arm-vars.fd")})
+      end
+
+      def template_pflash_args(id_dir, options)
+        copy_firmware_templates(id_dir, options)
+        format = options[:firmware_format] || "raw"
+        %W(-drive if=pflash,format=#{format},unit=0,file=#{id_dir.join("firmware.fd")},readonly=on) +
+          %W(-drive if=pflash,format=#{format},unit=1,file=#{id_dir.join("efi-vars.fd")})
+      end
+
+      def aarch64_firmware?(options)
+        options[:arch] == "aarch64" && !options[:firmware_format].nil?
+      end
+
+      # Copies made at import: the user's templates, else the aarch64 pair
+      # from qemu_dir.
+      def prepare_firmware(id_dir, options)
+        if options[:firmware]
+          copy_firmware_templates(id_dir, options)
+        elsif aarch64_firmware?(options)
+          FileUtils.cp(options[:qemu_dir].join("edk2-aarch64-code.fd").to_s, id_dir.join("edk2-aarch64-code.fd").to_s)
+          FileUtils.cp(options[:qemu_dir].join("edk2-arm-vars.fd").to_s, id_dir.join("edk2-arm-vars.fd").to_s)
+          FileUtils.chmod(0644, id_dir.join("edk2-arm-vars.fd").to_s)
+        end
       end
 
       # Runtime files (qemu.pid, options.yml) live in the project's machine
@@ -552,12 +599,7 @@ module VagrantPlugins
         id_tmp_dir = @tmp_dir.join(new_id)
         FileUtils.mkdir_p(id_tmp_dir)
 
-        # Prepare firmware
-        if options[:arch] == "aarch64" && !options[:firmware_format].nil?
-          execute("cp", options[:qemu_dir].join("edk2-aarch64-code.fd").to_s, id_dir.join("edk2-aarch64-code.fd").to_s)
-          execute("cp", options[:qemu_dir].join("edk2-arm-vars.fd").to_s, id_dir.join("edk2-arm-vars.fd").to_s)
-          execute("chmod", "644", id_dir.join("edk2-arm-vars.fd").to_s)
-        end
+        prepare_firmware(id_dir, options)
 
         # Create image
         options[:image_path].each_with_index do |img, i|
