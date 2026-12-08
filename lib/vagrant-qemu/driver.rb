@@ -251,6 +251,19 @@ module VagrantPlugins
         dir, pid = live_instance
         return if pid.nil?
 
+        stop_steps(options, dir, pid)
+        confirm_exit(pid)
+      ensure
+        remove_runtime_leftovers(dir, pid) if pid
+      end
+
+      private
+
+      # Sends the stop requests to QEMU in order: the power button and quit
+      # through the monitor, or SIGTERM if the monitor does not answer, and
+      # SIGKILL last. Returns when qemu.pid is gone or SIGKILL ended QEMU.
+      # If a step raises an error, stop does not wait for the process.
+      def stop_steps(options, dir, pid)
         opts = with_persisted_monitor(options, dir)
         timeout = options[:graceful_timeout] || 60
         monitor = true
@@ -288,11 +301,7 @@ module VagrantPlugins
         #    shows its argv to ps, so the identity check cannot tell.
         return if force_kill(pid)
         raise Errors::QemuDidNotExit, pid: pid if process_exists?(pid) && !zombie?(pid)
-      ensure
-        remove_runtime_leftovers(dir, pid) if pid
       end
-
-      private
 
       # QEMU unlinks its pidfile on exit, so the file can vanish between any
       # existence check and the read: read it once and treat ENOENT as gone.
@@ -336,6 +345,26 @@ module VagrantPlugins
         files = [dir.join("qemu.pid").to_s, *socket_paths(dir)]
         files << dir.join("options.yml").to_s if dir != run_dir
         FileUtils.rm_f(files)
+      end
+
+      # Waits up to KILL_TIMEOUT seconds for the process to end. Returns true
+      # if it ended and false if it still exists. A zombie (an ended process
+      # that its parent did not clean up) still exists.
+      def wait_for_exit(pid)
+        (KILL_TIMEOUT * 10).times do
+          return true unless process_exists?(pid)
+          sleep 0.1
+        end
+        !process_exists?(pid)
+      end
+
+      # Makes sure that QEMU ended after the stop steps. QEMU deletes
+      # qemu.pid before its process ends, so the process can still run. If
+      # it still runs after the wait, raises QemuDidNotExit.
+      def confirm_exit(pid)
+        return if running?
+        return if wait_for_exit(pid) || zombie?(pid)
+        raise Errors::QemuDidNotExit, pid: pid
       end
 
       # Unix sockets of the instance whose runtime files are in dir. Versions
@@ -507,12 +536,9 @@ module VagrantPlugins
           raise Errors::QemuProcessNotOwned, pid: pid
         end
 
-        # SIGKILL is asynchronous; callers check running? right after stop.
-        (KILL_TIMEOUT * 10).times do
-          return true unless process_exists?(pid)
-          sleep 0.1
-        end
-        !process_exists?(pid)
+        # SIGKILL does not stop the process at once. Callers read the VM
+        # state right after stop, so wait here for the process to end.
+        wait_for_exit(pid)
       end
 
       public
