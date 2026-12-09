@@ -13,6 +13,7 @@ require "vagrant/util/which"
 require_relative "plugin"
 require_relative "network"
 require_relative "version"
+require_relative "util/process_identity"
 
 module VagrantPlugins
   module QEMU
@@ -22,6 +23,10 @@ module VagrantPlugins
       # Seconds to wait after SIGKILL; a large guest's memory takes time to
       # release.
       KILL_TIMEOUT = 10
+      # The exit marker. QEMU deletes qemu.pid before its process ends. If
+      # QEMU still runs after halt, halt writes this file next to qemu.pid,
+      # so the next vagrant command knows that the VM still runs.
+      EXIT_MARKER = "qemu.exiting"
 
       # @return [String] VM ID
       attr_reader :vm_id
@@ -251,8 +256,9 @@ module VagrantPlugins
         dir, pid = live_instance
         return if pid.nil?
 
-        stop_steps(options, dir, pid)
-        confirm_exit(pid)
+        started = process_started(pid)
+        stop_steps(options, dir, pid, started)
+        confirm_exit(dir, pid, started)
       ensure
         remove_runtime_leftovers(dir, pid) if pid
       end
@@ -263,7 +269,7 @@ module VagrantPlugins
       # through the monitor, or SIGTERM if the monitor does not answer, and
       # SIGKILL last. Returns when qemu.pid is gone or SIGKILL ended QEMU.
       # If a step raises an error, stop does not wait for the process.
-      def stop_steps(options, dir, pid)
+      def stop_steps(options, dir, pid, started)
         opts = with_persisted_monitor(options, dir)
         timeout = options[:graceful_timeout] || 60
         monitor = true
@@ -300,7 +306,7 @@ module VagrantPlugins
         #    as gone: one still releasing a large guest's memory no longer
         #    shows its argv to ps, so the identity check cannot tell.
         return if force_kill(pid)
-        raise Errors::QemuDidNotExit, pid: pid if process_exists?(pid) && !zombie?(pid)
+        not_exited(dir, pid, started) if process_exists?(pid) && !zombie?(pid)
       end
 
       # QEMU unlinks its pidfile on exit, so the file can vanish between any
@@ -342,7 +348,7 @@ module VagrantPlugins
         # started the VM again meanwhile.
         current = read_pid(dir)
         return if current && current != pid
-        files = [dir.join("qemu.pid").to_s, *socket_paths(dir)]
+        files = [dir.join("qemu.pid").to_s, dir.join(EXIT_MARKER).to_s, *socket_paths(dir)]
         files << dir.join("options.yml").to_s if dir != run_dir
         FileUtils.rm_f(files)
       end
@@ -358,13 +364,73 @@ module VagrantPlugins
         !process_exists?(pid)
       end
 
-      # Makes sure that QEMU ended after the stop steps. QEMU deletes
-      # qemu.pid before its process ends, so the process can still run. If
-      # it still runs after the wait, raises QemuDidNotExit.
-      def confirm_exit(pid)
-        return if running?
+      # Makes sure that QEMU ended after the stop steps. If qemu.pid still
+      # contains this PID, the VM still shows as running, so there is nothing
+      # to do. That happens only after SIGKILL, and force_kill already
+      # waited. Otherwise the process can still run, because QEMU deletes
+      # qemu.pid before its process ends. If it still runs after the wait,
+      # writes the exit marker and raises QemuDidNotExit.
+      def confirm_exit(dir, pid, started)
+        return if read_pid(dir) == pid
         return if wait_for_exit(pid) || zombie?(pid)
+        not_exited(dir, pid, started)
+      end
+
+      # Writes the exit marker and raises QemuDidNotExit. While the marker
+      # exists and its process runs, vagrant shows the VM as running, so a
+      # later halt or destroy stops QEMU first. The method writes a temporary
+      # file and then renames it, so another vagrant command never reads a
+      # half-written marker.
+      def not_exited(dir, pid, started)
+        partial = dir.join("#{EXIT_MARKER}.partial")
+        File.write(partial, YAML.dump("pid" => pid, "started" => started))
+        File.rename(partial, dir.join(EXIT_MARKER))
         raise Errors::QemuDidNotExit, pid: pid
+      end
+
+      # On Windows, returns the creation time (the time when the process
+      # started). Returns nil on other hosts. Windows can give the PID of an
+      # ended process to a new process, and the creation time tells the two
+      # apart. Halt reads it before the first stop step.
+      def process_started(pid)
+        Util::ProcessIdentity.creation_time(pid) if Gem.win_platform?
+      end
+
+      # Finds a QEMU that still runs from an exit marker. Returns
+      # [runtime folder, PID], or nil. If the process ended or its PID now
+      # belongs to another process, deletes that marker.
+      def exiting_instance
+        runtime_layouts.each do |dir, token|
+          marker = read_exit_marker(dir)
+          next if marker.nil?
+          pid = marker["pid"]
+          return [dir, pid] if pid.is_a?(Integer) && same_process?(pid, token, marker["started"])
+          FileUtils.rm_f(dir.join(EXIT_MARKER))
+        end
+        nil
+      end
+
+      # Reads the exit marker. Returns its contents, an empty Hash if the file
+      # does not contain a Hash, or nil if the file does not exist. Another
+      # vagrant command can delete the file at any time, so a missing file is
+      # not an error.
+      def read_exit_marker(dir)
+        marker = YAML.safe_load(File.read(dir.join(EXIT_MARKER)))
+        marker.is_a?(Hash) ? marker : {}
+      rescue Errno::ENOENT
+        nil
+      end
+
+      # Returns true if the PID still belongs to the QEMU of this VM. On Linux
+      # and macOS, ps must show the qemu.pid path of this VM in the command
+      # line of the process. On Windows, the creation time must be the same
+      # as in the marker. If a creation time is not known, the method cannot
+      # tell, so it returns true and the marker stays.
+      def same_process?(pid, token, started)
+        return false unless pid > 0 && process_exists?(pid)
+        return owned_by_vm?(pid, token) unless Gem.win_platform?
+        now = process_started(pid)
+        started.nil? || now.nil? || now == started
       end
 
       # Unix sockets of the instance whose runtime files are in dir. Versions
@@ -396,7 +462,7 @@ module VagrantPlugins
           next if pid.nil? || pid <= 0 || !process_exists?(pid)
           return [dir, pid] if owned_by_vm?(pid, token)
         end
-        nil
+        exiting_instance
       end
 
       # EPERM means the process exists but belongs to another user, e.g. a VM

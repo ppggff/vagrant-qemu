@@ -118,8 +118,9 @@ en:
         this command as that user too, e.g. with `sudo`.
       qemu_did_not_exit: |-
         QEMU (PID %{pid}) is still running 10 seconds after the last stop
-        step, so the VM's files were left in place. Check the process, e.g.
-        with `ps -p %{pid}`, and run the command again once it has exited.
+        step, so the VM's files were left in place, and the VM shows as
+        running until QEMU exits. Check the process, e.g. with
+        `ps -p %{pid}`, and run the command again once it has exited.
       socket_vmnet_not_macos: |-
         net_mode = :socket_vmnet is only supported on macOS (it relies on
         the socket_vmnet daemon and vmnet.framework).
