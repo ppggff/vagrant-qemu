@@ -331,14 +331,21 @@ end
 
 8. Windows host
 
-Windows version QEMU doesn't support `daemonize` mode and unix socket
+On Windows, the provider starts QEMU without a console. QEMU keeps running
+when the console that ran `vagrant up` closes. QEMU writes its output to
+`qemu.stdout.log` and `qemu.stderr.log` in the `run` folder of the VM, under
+`.vagrant/machines/<name>/qemu/<id>/`. QEMU cannot daemonize on Windows, so the
+provider does not add `-daemonize` there, and `no_daemonize` is not necessary.
+
+The monitor and the serial port use unix sockets, as on the other hosts. This
+needs Windows 10 version 1803 or later and QEMU 7.2 or later. `control_port`
+and `debug_port` are optional. To use TCP ports instead, set them:
 
 ```
 Vagrant.configure("2") do |config|
   # ... other stuff
 
   config.vm.provider "qemu" do |qe|
-    qe.no_daemonize = true
     qe.control_port = 33333
     qe.debug_port = 33334
   end
