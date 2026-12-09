@@ -1,4 +1,5 @@
 require_relative "util/detached_process"
+require_relative "util/windows_process"
 
 module VagrantPlugins
   module QEMU
@@ -14,6 +15,13 @@ module VagrantPlugins
       end
 
       private
+
+      # On Windows, Process.kill(0, pid) also returns true for a process that
+      # ended while another program still holds a handle to it.
+      def process_exists?(pid)
+        return Util::WindowsProcess.running?(pid) if Vagrant::Util::Platform.windows?
+        super
+      end
 
       # QEMU cannot daemonize on Windows.
       def detach?(options)
