@@ -518,6 +518,9 @@ Platform support:
 ## Debug
 
 Serial port is exported to unix socket: `<user_home>/.vagrant.d/tmp/vagrant-qemu/<id>/qemu_socket_serial`, or `debug_port`.
+When that path is longer than 103 bytes, the socket is in a short folder under
+the system temp folder, for example `/tmp/vq-<hash>/qemu_socket_serial`.
+`vagrant serial-config` shows the real path.
 
 Run `vagrant serial-config` to list serial endpoints for all machines, or
 `vagrant serial-config NAME` for one machine. The command does not start machines;

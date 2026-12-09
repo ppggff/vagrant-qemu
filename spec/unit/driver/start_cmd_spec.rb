@@ -43,6 +43,10 @@ describe VagrantPlugins::QEMU::Driver, "start command line (single NIC)" do
 
   # Capture the command passed to execute
   before do
+    # These examples check the tmp layout. The temp folder on macOS and
+    # Windows makes the socket paths longer than the limit, and
+    # socket_directory_spec covers that case.
+    stub_const("VagrantPlugins::QEMU::Driver::SOCKET_PATH_MAX", 4096)
     @captured_cmd = nil
     allow(subject).to receive(:execute) do |*cmd, **opts|
       @captured_cmd = cmd

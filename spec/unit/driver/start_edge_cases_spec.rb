@@ -20,6 +20,11 @@ describe VagrantPlugins::QEMU::Driver, "start edge cases" do
 
   subject { described_class.new(vm_id, @data_dir, @tmp_base) }
 
+  # The temp folder on macOS and Windows makes the socket paths longer than
+  # the limit. socket_directory_spec covers that case, so these examples
+  # keep the sockets in the tmp folder of the test.
+  before { stub_const("VagrantPlugins::QEMU::Driver::SOCKET_PATH_MAX", 4096) }
+
   before do
     @captured_cmd = nil
     allow(subject).to receive(:execute) do |*cmd, **opts|
