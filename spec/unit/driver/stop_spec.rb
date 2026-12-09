@@ -113,6 +113,32 @@ describe VagrantPlugins::QEMU::Driver, "#stop" do
     end
   end
 
+  # 0.8.0 accepted a socket path of 104 to 107 bytes on Linux. The new limit
+  # is 103 bytes, so the next start uses the short folder. A VM that runs
+  # during the upgrade still has its long path in options.yml.
+  context "with a long monitor path that an earlier version recorded" do
+    let(:recorded) { File.join("/run", "s" * 88, "qemu_socket") }
+
+    subject { described_class.new(vm_id, @data_dir, @tmp_base.join("t" * 150)) }
+
+    before do
+      live_in(run_dir)
+      allow(subject).to receive(:send_monitor).and_return(true)
+      allow(subject).to receive(:running?).and_return(false)
+      File.write(run_dir.join("options.yml"), { control_port: nil, monitor_socket: recorded }.to_yaml)
+    end
+
+    it "connects to the recorded path and makes no short folder" do
+      expect(recorded.bytesize).to eq 105
+
+      subject.stop(control_port: nil)
+
+      expect(subject).to have_received(:send_monitor)
+        .with(hash_including(monitor_socket: recorded), "system_powerdown")
+      expect(File.exist?(subject.send(:short_socket_dir).to_s)).to be false
+    end
+  end
+
   context "when the monitor is unreachable" do
     before do
       live_in(run_dir)

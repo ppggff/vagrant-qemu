@@ -106,4 +106,29 @@ describe VagrantPlugins::QEMU::Driver, "unix socket paths" do
 
     expect(File.exist?(driver.send(:short_socket_dir).to_s)).to be false
   end
+
+  # An earlier start can record a folder that the current tmp folder does
+  # not give, for example a short folder from before a project move.
+  context "with sockets that an earlier start recorded" do
+    let(:old_dir) { @dir.join("vq-earlier") }
+
+    before do
+      run_dir = @data_dir.join(vm_id, "run")
+      FileUtils.mkdir_p([old_dir, run_dir])
+      sockets = { monitor_socket: old_dir.join("qemu_socket").to_s, serial_socket: old_dir.join("qemu_socket_serial").to_s }
+      File.write(run_dir.join("options.yml"), sockets.merge(control_port: nil, debug_port: nil).to_yaml)
+      sockets.each_value { |path| FileUtils.touch(path) }
+    end
+
+    it "removes the recorded folder at delete" do
+      driver_in(@dir.join("y" * 150)).delete
+      expect(File.exist?(old_dir.to_s)).to be false
+    end
+
+    it "keeps the recorded folder when it still has another file" do
+      FileUtils.touch(old_dir.join("other"))
+      driver_in(@dir.join("y" * 150)).delete
+      expect(Dir.children(old_dir.to_s)).to eq ["other"]
+    end
+  end
 end

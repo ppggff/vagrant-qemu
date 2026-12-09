@@ -37,6 +37,20 @@ describe "serial endpoint discovery" do
     expect(other_home.serial_endpoint(nil)).to eq(type: :unix, path: "/elsewhere/qemu_socket_serial")
   end
 
+  # 0.8.0 accepted a socket path of 104 to 107 bytes on Linux. A VM that
+  # runs during the upgrade still has its long path in options.yml.
+  it "keeps a long serial path that an earlier version recorded" do
+    recorded = File.join("/run", "s" * 81, "qemu_socket_serial")
+    run_dir = @driver.data_dir.join("vm", "run")
+    FileUtils.mkdir_p(run_dir)
+    File.write(run_dir.join("options.yml"), { debug_port: nil, serial_socket: recorded }.to_yaml)
+    long_tmp = VagrantPlugins::QEMU::Driver.new("vm", @driver.data_dir, @driver.tmp_dir.dirname.join("t" * 150))
+
+    expect(recorded.bytesize).to eq 105
+    expect(long_tmp.serial_endpoint(nil)).to eq(type: :unix, path: recorded)
+    expect(File.exist?(long_tmp.send(:short_socket_dir).to_s)).to be false
+  end
+
   it "does not invent an endpoint for an uncreated machine" do
     driver = VagrantPlugins::QEMU::Driver.new(nil, @driver.data_dir, @driver.tmp_dir)
     expect(driver.serial_endpoint(33334)).to be_nil
