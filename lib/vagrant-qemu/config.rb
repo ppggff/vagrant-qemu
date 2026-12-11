@@ -32,6 +32,7 @@ module VagrantPlugins
       attr_accessor :other_default
       attr_accessor :extra_image_opts
       attr_accessor :graceful_timeout  # seconds to wait for guest shutdown before force kill
+      attr_accessor :serial_log_file
       # Advanced networking options
       attr_accessor :advanced_network   # bool, opt-in for dual-NIC setup
       attr_accessor :net_mode           # :auto, :vmnet_shared, :vmnet_host, :vmnet_bridged, :tap, :socket, :socket_vmnet
@@ -79,6 +80,7 @@ module VagrantPlugins
         @other_default = UNSET_VALUE
         @extra_image_opts = UNSET_VALUE
         @graceful_timeout = UNSET_VALUE
+        @serial_log_file = UNSET_VALUE
         @advanced_network = UNSET_VALUE
         @net_mode = UNSET_VALUE
         @vmnet_interface = UNSET_VALUE
@@ -137,6 +139,7 @@ module VagrantPlugins
         @other_default = %W(-parallel none -monitor none -display none -vga none) if @other_default == UNSET_VALUE
         @extra_image_opts = nil if @extra_image_opts == UNSET_VALUE
         @graceful_timeout = 60 if @graceful_timeout == UNSET_VALUE
+        @serial_log_file = nil if @serial_log_file == UNSET_VALUE
         @advanced_network = false if @advanced_network == UNSET_VALUE
         @net_mode = :auto if @net_mode == UNSET_VALUE
         @vmnet_interface = "en0" if @vmnet_interface == UNSET_VALUE

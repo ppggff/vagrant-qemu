@@ -50,6 +50,28 @@ describe VagrantPlugins::QEMU::Action::StartInstance do
     expect(received_options[:net_mode]).to eq :vmnet_shared
   end
 
+  describe "serial_log_file" do
+    let(:root) { File.expand_path("project", Dir.tmpdir) }
+
+    def started_with(path)
+      ctx = mock_vagrant_env(provider_config_overrides: { serial_log_file: path })
+      allow(ctx[:machine]).to receive(:env).and_return(double("vagrant_env", root_path: Pathname.new(root)))
+      received_options = nil
+      allow(ctx[:driver]).to receive(:start) { |opts| received_options = opts }
+      described_class.new(app, ctx[:env]).call(ctx[:env])
+      received_options[:serial_log_file]
+    end
+
+    it "resolves a relative path against the project folder" do
+      expect(started_with("logs/serial.log")).to eq File.join(root, "logs", "serial.log")
+    end
+
+    it "keeps an absolute path" do
+      absolute = File.expand_path("serial.log", Dir.tmpdir)
+      expect(started_with(absolute)).to eq absolute
+    end
+  end
+
   it "collects private_networks from vm.networks" do
     ctx = mock_vagrant_env(
       networks: [
