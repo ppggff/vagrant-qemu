@@ -10,6 +10,7 @@ require "vagrant/util/safe_chdir"
 require "vagrant/util/subprocess"
 require "vagrant/util/which"
 
+require_relative "driver_windows"
 require_relative "plugin"
 require_relative "network"
 require_relative "version"
@@ -30,6 +31,8 @@ module VagrantPlugins
       attr_reader :attached_drives
       # @return [Integer, nil] Runtime SSH port (may differ from config after collision correction)
       attr_reader :ssh_port
+
+      prepend DriverWindows
 
       def initialize(id, dir, tmp)
         @vm_id = id
@@ -228,9 +231,7 @@ module VagrantPlugins
           cmd += %W(-chardev socket,id=ser0,#{debug_socket},server=on,wait=off)
           cmd += %W(-serial chardev:ser0)
           cmd += %W(-pidfile #{pid_file})
-          if !options[:no_daemonize]
-            cmd += %W(-daemonize)
-          end
+          cmd += %W(-daemonize) unless detach?(options)
 
           # other default
           cmd += options[:other_default]
@@ -242,7 +243,7 @@ module VagrantPlugins
           # (empty prefix otherwise -> zero difference from the current path).
           cmd = launch_prefix + cmd
 
-          opts = {:detach => options[:no_daemonize]}
+          opts = {:detach => detach?(options)}
           execute(*cmd, **opts)
         end
       end
