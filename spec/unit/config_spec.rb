@@ -135,6 +135,14 @@ describe VagrantPlugins::QEMU::Config do
     end
   end
 
+  describe "serial_log_file" do
+    it "defaults to nil" do
+      config = described_class.new
+      config.finalize!
+      expect(config.serial_log_file).to be_nil
+    end
+  end
+
   describe "advanced network options" do
     it "preserves advanced_network=true" do
       config = described_class.new
