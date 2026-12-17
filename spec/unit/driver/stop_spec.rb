@@ -230,6 +230,9 @@ describe VagrantPlugins::QEMU::Driver, "#stop" do
 
   context "after force_kill sends SIGKILL" do
     before do
+      # These examples test the kill(0) path of Linux and macOS, also when the
+      # specs run on Windows.
+      allow(Vagrant::Util::Platform).to receive(:windows?).and_return(false)
       allow(Process).to receive(:kill).with("KILL", pid)
       allow(subject).to receive(:sleep)
     end
@@ -301,7 +304,7 @@ describe VagrantPlugins::QEMU::Driver, "#stop" do
     end
 
     it "recognizes an unreaped child as a zombie" do
-      skip "relies on ps, which Windows lacks" if Vagrant::Util::Platform.windows?
+      skip "relies on ps, which Windows lacks" if Gem.win_platform?
       allow(Process).to receive(:kill).and_call_original
       child = Process.spawn(RbConfig.ruby, "-e", "sleep 60")
       Process.kill("KILL", child)
