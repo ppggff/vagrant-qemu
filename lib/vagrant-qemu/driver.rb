@@ -1,7 +1,9 @@
 require 'log4r'
 require 'childprocess'
+require 'digest'
 require 'open3'
 require 'securerandom'
+require 'tmpdir'
 require 'yaml'
 
 require "vagrant/util/busy"
@@ -17,6 +19,10 @@ require_relative "version"
 module VagrantPlugins
   module QEMU
     class Driver
+      # The longest path of a unix socket, without the final NUL byte. The
+      # socket address holds 104 bytes on macOS and 108 bytes on Linux and
+      # Windows.
+      SOCKET_PATH_MAX = 103
       # Seconds to wait for QEMU to exit after SIGTERM before SIGKILL.
       TERM_TIMEOUT = 10
       # Seconds to wait after SIGKILL; a large guest's memory takes time to
@@ -87,8 +93,7 @@ module VagrantPlugins
           remove_legacy_runtime_files
           FileUtils.mkdir_p(run_dir)
 
-          monitor_socket = id_tmp_dir.join("qemu_socket").to_s if options[:control_port].nil?
-          serial_socket = id_tmp_dir.join("qemu_socket_serial").to_s if options[:debug_port].nil?
+          monitor_socket, serial_socket = unix_socket_paths(id_tmp_dir, options)
 
           # Persist only the runtime state we need to read back later. The
           # socket paths are recorded so that commands run under another
@@ -346,6 +351,50 @@ module VagrantPlugins
           return [persisted[:monitor_socket], persisted[:serial_socket]].compact
         end
         [@tmp_dir.join(@vm_id, "qemu_socket").to_s, @tmp_dir.join(@vm_id, "qemu_socket_serial").to_s]
+      end
+
+      # The short socket folder of this VM, in the temp folder of the system.
+      # Its name comes from the SHA-256 digest of the data folder of the VM,
+      # so each VM has its own folder.
+      def short_socket_dir
+        digest = Digest::SHA256.hexdigest(@data_dir.join(@vm_id).expand_path.to_s)
+        Pathname.new(Dir.tmpdir).join("vq-#{digest[0, 16]}")
+      end
+
+      # The monitor and serial socket paths of a launch, in this order. An
+      # endpoint that uses a TCP port has no socket and gives nil.
+      def unix_socket_paths(id_tmp_dir, options)
+        names = { "qemu_socket" => options[:control_port], "qemu_socket_serial" => options[:debug_port] }
+          .map { |name, port| name if port.nil? }
+        used = names.compact
+        return names if used.empty?
+        dir = socket_directory(id_tmp_dir, used.max_by(&:bytesize))
+        names.map { |name| name && dir.join(name).to_s }
+      end
+
+      # The folder for the unix sockets. name is the longest socket name of
+      # the launch. The folder is the tmp folder of Vagrant when that path
+      # fits in the socket address. If it does not fit, the folder is the
+      # short folder. Raises ConfigError when the short folder is not safe,
+      # or when the path in it is also too long.
+      def socket_directory(id_tmp_dir, name)
+        return id_tmp_dir if id_tmp_dir.join(name).to_s.bytesize <= SOCKET_PATH_MAX
+        dir = short_socket_dir
+        FileUtils.mkdir(dir.to_s, mode: 0700) unless File.exist?(dir.to_s) || File.symlink?(dir.to_s)
+        check_private_dir(dir) unless Vagrant::Util::Platform.windows?
+        path = dir.join(name).to_s
+        raise Errors::ConfigError, err: "Socket path is too long: #{path}" if path.bytesize > SOCKET_PATH_MAX
+        dir
+      end
+
+      # Raises ConfigError when the folder is a link, when another user owns
+      # it, or when the group or others have access to it. In each case,
+      # another user can reach the monitor socket and control the VM.
+      def check_private_dir(dir)
+        stat = File.lstat(dir.to_s)
+        owned = stat.directory? && stat.uid == Process.euid
+        return if owned && (stat.mode & 0077).zero?
+        raise Errors::ConfigError, err: "Unsafe socket directory: #{dir}"
       end
 
       # 0.3.7 to 0.7.0 kept qemu.pid and options.yml in the tmp dir. Remove

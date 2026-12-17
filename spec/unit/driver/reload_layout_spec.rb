@@ -15,6 +15,11 @@ describe VagrantPlugins::QEMU::Driver, "reload of a VM an older version started"
 
   subject { described_class.new(vm_id, @data_dir, @tmp_base) }
 
+  # The temp folder on macOS and Windows makes the socket paths longer than
+  # the limit. socket_directory_spec covers that case, so these examples
+  # keep the sockets in the tmp folder of the test.
+  before { stub_const("VagrantPlugins::QEMU::Driver::SOCKET_PATH_MAX", 4096) }
+
   let(:legacy_dir) { @tmp_base.join("vagrant-qemu", vm_id) }
   let(:options) do
     {
