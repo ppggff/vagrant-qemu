@@ -225,7 +225,7 @@ module VagrantPlugins
           pid_file = run_dir.join("qemu.pid").to_s
           cmd += %W(-chardev socket,id=mon0,#{control_socket},server=on,wait=off)
           cmd += %W(-mon chardev=mon0,mode=readline)
-          cmd += %W(-chardev socket,id=ser0,#{debug_socket},server=on,wait=off)
+          cmd += %W(-chardev socket,id=ser0,#{debug_socket},server=on,wait=off#{serial_log_option(options)})
           cmd += %W(-serial chardev:ser0)
           cmd += %W(-pidfile #{pid_file})
           if !options[:no_daemonize]
@@ -725,6 +725,17 @@ module VagrantPlugins
       # (the live VM disk) is never modified.
       def convert_box_disk(src, dst)
         execute("qemu-img", "convert", "-O", "qcow2", src.to_s, dst.to_s)
+      end
+
+      private
+
+      # QEMU splits the chardev option list at each comma and reads ",," as
+      # one comma.
+      def serial_log_option(options)
+        path = options[:serial_log_file]
+        return "" unless path
+        FileUtils.mkdir_p(File.dirname(path))
+        ",logfile=#{path.gsub(",", ",,")},logappend=on"
       end
     end
   end

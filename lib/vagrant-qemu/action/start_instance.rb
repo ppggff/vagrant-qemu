@@ -32,6 +32,7 @@ module VagrantPlugins
             :extra_netdev_args => config.extra_netdev_args,
             :extra_drive_args => config.extra_drive_args,
             :ports => fw_ports,
+            :serial_log_file => serial_log_file(env[:machine]),
             :control_port => config.control_port,
             :debug_port => config.debug_port,
             :no_daemonize => config.no_daemonize,
@@ -143,6 +144,13 @@ module VagrantPlugins
           end
 
           result
+        end
+
+        # vagrant can run in a subfolder of the project. The path is relative
+        # to the folder of the Vagrantfile, so each run uses the same file.
+        def serial_log_file(machine)
+          path = machine.provider_config.serial_log_file
+          File.expand_path(path, machine.env.root_path) if path
         end
       end
     end
